@@ -43,7 +43,7 @@ static constexpr module_info_t g_module_info = {
     .pkg_id = "eternal.future.texturepackextension",
     .name = "TexturePackExtension",
     .author = "eternalfuture-e38299",
-    .version = "2.0.5",
+    .version = "2.0.6",
     .version_code = 11,
     .api_version = 1,
     .plugin_dependencies_sizes = 0,
@@ -211,7 +211,9 @@ static void configure_texture(const std::string &assetName, patch_handle_t textu
         FSharedBatching.SetValue<bool>(texture, true);
     } else if (isUiTexture(assetName)) {
         FSharedBatching.SetValue<bool>(texture, false);
-        FNonSharedHeadInsert.SetValue<bool>(texture, true);
+        // 按钮前景按提交顺序追加，避免选中态先画、再被底图盖住。
+        const auto filename = norm.substr(norm.find_last_of('/') + 1);
+        FNonSharedHeadInsert.SetValue<bool>(texture, filename.find("Button") == std::string::npos);
     } else {
         if (looksLikeUi(assetName)) {
             LOGW("possible UI texture not classified as UI: %s", assetName.c_str());
@@ -238,8 +240,7 @@ static bool LoadTexture2D_Prefix(patch_handle_t instance, void **args,
     const auto assetName = TEFKernel::PatchLib::Struct::String(
         *static_cast<patch_handle_t *>(args[0]), false).ToString();
 
-    if (void *tex = TextureManager::Instance().Get(assetName)) {
-        configure_texture(assetName, static_cast<patch_handle_t>(tex));
+    if (void *tex = TextureManager::Instance().Get(assetName, configure_texture)) {
         *static_cast<patch_handle_t *>(result) = tex;
         return true;
     }

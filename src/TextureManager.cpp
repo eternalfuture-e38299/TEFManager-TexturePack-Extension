@@ -29,7 +29,7 @@
 #include "tefkernel-cpp-wrapper/tefkernel/terraria/texture2d.h"
 
 #include <chrono>
-#include <ranges>
+#include "tefkernel-cpp-wrapper/tefkernel/patchlib/type.h"
 
 namespace {
     constexpr size_t kThreads = 16;
@@ -84,7 +84,7 @@ void TextureManager::LoadAllBlocking() {
             slot.size = task.size;
 
             int w = 0, h = 0, ch = 0;
-            stbi_set_flip_vertically_on_load(true);
+            stbi_set_flip_vertically_on_load_thread(true);
             unsigned char *img = stbi_load_from_memory(
                 task.data, static_cast<int>(task.size), &w, &h, &ch, 4);
             if (img) {
@@ -118,12 +118,13 @@ void TextureManager::LoadAllBlocking() {
          std::chrono::duration_cast<std::chrono::milliseconds>(t1 - t0).count());
 }
 
-void *TextureManager::Get(const std::string &assetName) {
+void *TextureManager::Get(const std::string &assetName,
+                          void (*configure)(const std::string &, patch_handle_t)) {
     std::lock_guard lock(_texMutex);
 
     // 命中缓存
     if (const auto it = _textures.find(assetName); it != _textures.end()) {
-        return it->second;
+        return it->second.texture;
     }
 
     // 从 _decoded 找像素
@@ -143,8 +144,22 @@ void *TextureManager::Get(const std::string &assetName) {
         return nullptr;
     }
 
-    // 缓存 + 释放像素内存
-    _textures[assetName] = tex;
+    // 原版加载被跳过，托管纹理没有进入 ContentManager 的缓存。
+    // 在支持 GC 根的内核上，让扩展自己的缓存持有强引用。
+    void *root = nullptr;
+#ifdef __ANDROID__
+    if (patchlib_object_root && patchlib_object_unroot) {
+        root = patchlib_object_root(tex);
+        if (!root) {
+            LOGE("Root Texture2D failed: %s", assetName.c_str());
+            return nullptr;
+        }
+    }
+#endif
+
+    // 首次创建时设置批次，缓存命中时保留游戏后续设置的绘制参数。
+    configure(assetName, tex);
+    _textures.emplace(assetName, CachedTexture{tex, root});
     _decoded.erase(dit);
 
     return tex;
@@ -164,6 +179,11 @@ std::string TextureManager::GetStats() const {
 
 void TextureManager::Clear() {
     std::lock_guard lock(_texMutex);
+#ifdef __ANDROID__
+    for (const auto &entry : _textures) {
+        if (entry.second.root) patchlib_object_unroot(entry.second.root);
+    }
+#endif
     _textures.clear();
     _decoded.clear();
 }
