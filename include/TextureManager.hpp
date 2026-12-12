@@ -36,14 +36,6 @@ struct DecodedTexture {
     int height = 0;
 };
 
-/**
- * @brief 纹理管理器 - 全同步，init_module 里一次性搞完
- *
- * 流程（全部阻塞主线程，直到完成）：
- *   1. LoadAllBlocking()  : 16 线程并行解码全部 PNG -> _decoded
- *   2. CommitToIl2Cpp()   : 主线程批量创建 XNA Texture2D -> _textures
- *   3. 运行时 Get()        : 一次哈希查找
- */
 class TextureManager final {
 public:
     static TextureManager &Instance();
@@ -56,7 +48,8 @@ public:
      */
     void LoadAllBlocking();
 
-    void *Get(const std::string &assetName);
+    void *Get(const std::string &assetName,
+              void (*configure)(const std::string &, patch_handle_t));
 
     [[nodiscard]] size_t Count() const;
 
@@ -69,6 +62,10 @@ private:
     ~TextureManager() = default;
 
     std::unordered_map<std::string, DecodedTexture> _decoded;
-    std::unordered_map<std::string, void *> _textures;
+    struct CachedTexture {
+        patch_handle_t texture;
+        void *root;
+    };
+    std::unordered_map<std::string, CachedTexture> _textures;
     mutable std::mutex _texMutex;
 };

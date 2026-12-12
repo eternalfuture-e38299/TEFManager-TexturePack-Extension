@@ -320,6 +320,11 @@ DEFINE_FUNCTION(patch_handle_t, patchlib_handle_copy, patch_handle_t handle);
 #else
 #endif
 
+#ifdef __ANDROID__
+DEFINE_FUNCTION(void*, patchlib_object_root, patch_handle_t object)
+DEFINE_FUNCTION(void, patchlib_object_unroot, void* root)
+#endif
+
 #ifdef __cplusplus
 }
 #endif
